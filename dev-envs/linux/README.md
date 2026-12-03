@@ -70,9 +70,9 @@ Before startup, the caller must mount these public files read-only under
 - `sandbox-proxy-ca.crt`: PEM proxy CA installed into system trust as root.
 - `java-cacerts`: Java truststore for the Bazel JVM.
 
-Missing, empty, unreadable or writable trust files, and malformed PEM certificates,
-stop startup with a clear error, including on restart. Java validates the Java
-truststore format when Bazel starts. TLS verification remains enabled. The image persists
+Missing, empty, unreadable (as root or as the remapped runtime user) or writable
+trust files, and malformed PEM certificates, stop startup with a clear error,
+including on restart. Java validates the Java truststore format when Bazel starts. TLS verification remains enabled. The image persists
 `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO` through
 its normal shell configuration mechanism. It appends an idempotent Bazel startup
 JVM truststore option to `/etc/bazel.bazelrc`, preserving existing system settings

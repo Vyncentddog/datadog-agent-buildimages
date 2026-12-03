@@ -84,6 +84,10 @@ if [[ ! -f "${startup_indicator}" ]]; then
     TARGET_HOME="$(getent passwd "${TARGET_USER}" | cut -d: -f6)"
 fi
 
+if [[ "${DD_BITS_CODE:-0}" == "1" ]]; then
+    /init/bits-code-trust.sh --readable-by "${TARGET_USER}"
+fi
+
 # Reassert shared-root metadata on every start so it survives root recreation.
 /init/ensure-shared-roots.sh
 

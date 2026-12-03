@@ -100,3 +100,15 @@ for failure in missing-ca-certificates.crt missing-sandbox-proxy-ca.crt missing-
     fi
     grep 'Bits Code trust:' "$work_dir/$failure.log"
 done
+
+# Root passes -r for any file, so trust must also be readable by the remapped runtime user.
+fixture="$work_dir/unreadable"; mkdir -p "$fixture"; cp "$work_dir/trust/"* "$fixture/"
+chmod 0600 "$fixture/java-cacerts"
+docker run --rm --entrypoint chown --mount "type=bind,src=$fixture,dst=/trust" "$image" 0:0 /trust/java-cacerts
+if docker run --rm --entrypoint /bin/bash \
+    --mount "type=bind,src=$init_dir/bits-code-trust.sh,dst=/init/bits-code-trust.sh,readonly" \
+    --mount "type=bind,src=$fixture,dst=/run/codegen-trust,readonly" \
+    "$image" -c '/init/bits-code-trust.sh && useradd -M -u 12345 bits-test && /init/bits-code-trust.sh --readable-by bits-test' > "$work_dir/unreadable.log" 2>&1; then
+    echo "Unexpected success: unreadable trust" >&2; exit 1
+fi
+grep 'Bits Code trust: public trust file is unreadable by bits-test' "$work_dir/unreadable.log"

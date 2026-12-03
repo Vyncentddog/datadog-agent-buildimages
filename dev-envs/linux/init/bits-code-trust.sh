@@ -4,7 +4,16 @@ set -euo pipefail
 fail() { echo "Bits Code trust: $*" >&2; exit 1; }
 [[ $(id -u) == 0 ]] || fail "initialization must run as root"
 trust=/run/codegen-trust
-for name in ca-certificates.crt sandbox-proxy-ca.crt java-cacerts; do
+names=(ca-certificates.crt sandbox-proxy-ca.crt java-cacerts)
+# Root can read any file, so recheck access as the runtime user once its UID is final.
+if [[ ${1:-} == --readable-by ]]; then
+    user=${2:?--readable-by requires a user}
+    for name in "${names[@]}"; do
+        gosu "$user" test -r "$trust/$name" || fail "public trust file is unreadable by $user: $trust/$name"
+    done
+    exit 0
+fi
+for name in "${names[@]}"; do
     file="$trust/$name"
     [[ -f "$file" && -r "$file" && -s "$file" && ! -L "$file" ]] || fail "missing or unreadable public trust file: $file"
     options=$(findmnt -n -o VFS-OPTIONS -T "$file") || fail "cannot inspect mount for $file"
