@@ -16,14 +16,12 @@ FROM ${BASE_IMAGE}
 ENV WINDOWS_VERSION=2022
 
 ENV TARGET_ARCH=x64
-ENV MS_GOTOOLCHAIN_TELEMETRY_ENABLED=0
 
 ARG DDA_NO_DYNAMIC_DEPS
 ENV DDA_NO_DYNAMIC_DEPS=$DDA_NO_DYNAMIC_DEPS
 
 ARG GO_VERSION
 ARG GO_SHA256_WINDOWS_AMD64
-ARG MSGO_PATCH
 ARG DDA_VERSION
 
 ## WORKDIR should automatically create the directory
@@ -39,13 +37,17 @@ RUN --mount=type=bind,source=/windows/helpers/phase2,dst=/mnt/windows/helpers/ph
     /mnt/windows/install-all.ps1 -TargetContainer -Phase 2
 COPY --from=windows-code-signer C:/windows-code-signer/windows-code-signer.exe C:/devtools/windows-code-signer.exe
 RUN --mount=type=bind,source=/windows/helpers/phase3,dst=/mnt/windows/helpers/phase3 `
-    --mount=type=bind,source=/ci-identities-gitlab-job-client-windows-amd64.exe,dst=/mnt/ci-identities-gitlab-job-client-windows-amd64.exe `
+    --mount=type=bind,source=/ci-identities-ci-job-client-windows-amd64.exe,dst=/mnt/ci-identities-ci-job-client-windows-amd64.exe `
     /mnt/windows/install-all.ps1 -TargetContainer -Phase 3
 RUN --mount=type=bind,source=/windows/helpers/phase4,dst=/mnt/windows/helpers/phase4 `
     /mnt/windows/install-all.ps1 -TargetContainer -Phase 4
 COPY ./windows/entrypoint.bat /entrypoint.bat
 COPY ./windows/helpers/aws_networking.ps1 /aws_networking.ps1
 RUN /mnt/windows/helpers/update_root_certs.ps1
+# Windows Update still ships roots that chain to the compromised eMudhra intermediates.
+RUN --mount=type=bind,source=/windows/helpers/distrusted_certs,dst=/mnt/windows/helpers/distrusted_certs `
+    /mnt/windows/helpers/distrust_certs.ps1 -CertsDir /mnt/windows/helpers/distrusted_certs
+RUN /mnt/windows/helpers/remove_roots.ps1
 WORKDIR c:/
 RUN Remove-Item -Recurse -Verbose c:/mnt
 ENTRYPOINT ["/entrypoint.bat"]

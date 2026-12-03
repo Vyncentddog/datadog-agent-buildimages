@@ -14,7 +14,7 @@ ARG BASE_IMAGE_REGISTRY=registry.ddbuild.io/images/mirror
 ARG DATADOG_PACKAGES_VERSION=42796a26609b975947ddaafe1672dd04f47418ea
 FROM registry.ddbuild.io/ci/datadog-packages/artifact:${DATADOG_PACKAGES_VERSION} AS datadog_packages
 
-FROM registry.ddbuild.io/agent-delivery/dd-pkg:v0.9.6 AS dd_pkg
+FROM registry.ddbuild.io/agent-delivery/dd-pkg@sha256:8be3aa0cf72ceebe98f1683af84b943fec34d3ca410530f6301f13b6b6894eb1 AS dd_pkg
 
 FROM ${BASE_IMAGE_REGISTRY}/ubuntu:18.04
 
@@ -25,14 +25,14 @@ ARG GO_VERSION
 ARG GO_SHA256_LINUX_AMD64
 ARG DDA_VERSION
 ARG DDA_NO_DYNAMIC_DEPS
-ARG DATADOG_CI_SHA=aa1a3b535f41ca58096c5c843b19f13bbad9018fdb6c86b92457ecdff7d5b364
-ARG DATADOG_CI_VERSION=5.19.0
+ARG DATADOG_CI_SHA=6bfead2585e062a4db0fb6f58cc8c34c26f3333e02e68931e18aeaacf141efdb
+ARG DATADOG_CI_VERSION=5.26.1
 ARG PYTHON_VERSION=3.12.6
 ARG VAULT_VERSION=1.17.2
 ARG VAULT_CHECKSUM=a0c0449e640c8be5dcf7b7b093d5884f6a85406dbb86bbad0ea06becad5aaab8
 ARG VAULT_FILENAME="vault_${VAULT_VERSION}_linux_amd64.zip"
-ARG AWSCLI_VERSION=2.36.49
-ARG AWSCLI_CHECKSUM=6b51b62d232217350e72d8f2493f47d3461239d011d1d5eef960dfcd8cb07069
+ARG AWSCLI_VERSION=2.39.0
+ARG AWSCLI_CHECKSUM=6c89ce7ed7bc0a2520e2bc3eeedfea4e2eb2e7da2836860c9471871408404036
 
 ENV RUBY_VERSION=$RUBY_VERSION_ARG \
     BUNDLER_VERSION=$BUNDLER_VERSION_ARG \
@@ -54,8 +54,10 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
     git \
     gnupg1 \
     libffi-dev \
+    libgdbm-dev \
     libgmp-dev \
     libssl-dev \
+    libyaml-dev \
     procps \
     python-boto \
     python-deltarpm \
@@ -114,8 +116,9 @@ RUN git clone --depth=1 https://github.com/pyenv/pyenv.git ${PYENV_ROOT} && \
     pyenv global ${PYTHON_VERSION}
 
 # Python 3 deps
-RUN pip3 install pip \
-    && pip3 install --upgrade pip \
+RUN --mount=type=bind,src=./python-packages-versions.txt,dst=/mnt/python-packages-versions.txt \
+    . /mnt/python-packages-versions.txt \
+    && pip3 install pip==${DD_PIP_VERSION_PY3} \
     && pip3 install "git+https://github.com/DataDog/datadog-agent-dev.git@${DDA_VERSION}" \
     && dda -v self dep sync -f legacy-build -f legacy-agent-deploy \
     && pyenv rehash
@@ -154,19 +157,13 @@ RUN git clone https://github.com/chocolatey/choco.git \
 
 ENV ChocolateyInstall=/opt/chocolatey
 
-# RVM
-COPY ./rvm/gpg-keys /gpg-keys
+# Ruby
 COPY ./agent-deploy/Gemfile ./agent-deploy/Gemfile.lock ./
 
-RUN gpg --import --no-tty /gpg-keys/*
-RUN rm -rf /gpg-keys
-RUN curl -sSL https://get.rvm.io | bash -s stable --version latest-1.29
-RUN /bin/bash -l -c "rvm install ${RUBY_VERSION}"
-RUN /bin/bash -l -c "rvm --default use ${RUBY_VERSION} && \
-    gem install bundler --version 1.17.3 && \
-    bundle install"
-RUN /bin/bash -l -c "rvm alias create default ${RUBY_VERSION}"
-RUN echo 'source /usr/local/rvm/scripts/rvm' >> /root/.bashrc
+# BUNDLER_VERSION is overridden here because Gemfile.lock was bundled with 1.17.3
+RUN --mount=type=bind,src=./setup/ruby.sh,dst=/mnt/ruby.sh BUNDLER_VERSION=1.17.3 /mnt/ruby.sh
+ENV PATH="/usr/local/ruby/bin:${PATH}"
+RUN bundle install
 
 # s3cmd
 RUN cd opt && curl -sSL https://downloads.sourceforge.net/project/s3tools/s3cmd/1.5.2/s3cmd-1.5.2.tar.gz > s3cmd-1.5.2.tar.gz && \
@@ -224,8 +221,13 @@ COPY --from=registry.ddbuild.io/dd-octo-sts:v1.9.3@sha256:f8412df42db2e1879182c8
 # Install Datadog private CA certificates
 # (to be able to use services via Fabric)
 COPY --from=registry.ddbuild.io/images/datadog-ca-certs:standard /certs/ /usr/local/share/ca-certificates/
+# Ubuntu 18.04's ca-certificates still ships untrusted emSign/eMudhra roots and won't be updated - manually blacklist (#incident-62343).
 RUN chmod -R o-w /usr/local/share/ca-certificates \
-    && update-ca-certificates
+    && sed -i -E 's#^(mozilla/(emSign_(ECC_Root_CA_-_G3|ECC_Root_CA_-_C3|Root_CA_-_C1)|Comodo_AAA_Services_root)\.crt)$#!\1#' /etc/ca-certificates.conf \
+    && update-ca-certificates --fresh \
+    && ! ls /etc/ssl/certs | grep -qE '^(emSign_(ECC_Root_CA_-_G3|ECC_Root_CA_-_C3|Root_CA_-_C1)|Comodo_AAA_Services_root)\.pem$'
+# botocore otherwise verifies against certifi or its own vendored bundle, which still trust those roots (Python 2 boto3 can't be updated).
+ENV AWS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 
 # Entrypoint
 COPY ./agent-deploy/entrypoint.sh /entrypoint.sh

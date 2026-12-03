@@ -2,8 +2,8 @@ ARG BASE_IMAGE_REGISTRY=docker.io
 ARG BASE_IMAGE=${BASE_IMAGE_REGISTRY}/amazonlinux:2
 
 FROM ${BASE_IMAGE_REGISTRY}/ubuntu:22.04 as CERT_GETTER
-ENV CACERT_BUNDLE_VERSION=2026-08-13
-ENV CACERT_BUNDLE_SHA256="f66dff1bdf8f96060b8177976f8b7d9254bc89bc4db933d769f7384d28480bc9"
+ENV CACERT_BUNDLE_VERSION=2026-10-20
+ENV CACERT_BUNDLE_SHA256="796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe"
 RUN apt-get update && apt-get install -y wget
 RUN wget https://curl.se/ca/cacert-${CACERT_BUNDLE_VERSION}.pem -O /cacert.pem
 RUN echo "${CACERT_BUNDLE_SHA256}  /cacert.pem" | sha256sum --check
@@ -26,16 +26,17 @@ ARG CMAKE_SHA256="8a6636e72a6ddfe50e0087472bff688f337df48b00a7728b12d7b70b5b459f
 ARG CLANG_VERSION=8.0.0
 ARG CLANG_SHA256="a77eb8fde0a475c25d46dccdeb851a83cbeeeb11779fa2218ae19db9cd0e51f9"
 ARG DD_TARGET_ARCH=aarch64
+ARG RUBY_VERSION=2.7.2
 ARG BUNDLER_VERSION=2.4.20
 ARG PATCHELF_VERSION=0.13.1
 ARG PATCHELF_SHA256="f6d5ecdb51ad78e963233cfde15020f9eebc9d9c7c747aaed54ce39c284ad019"
-ARG DATADOG_CI_VERSION=5.19.0
-ARG DATADOG_CI_SHA=ad68d62945044bdedc183e8e21b3d4b2d9b0f301ac9c01f8ab074fff7a4629d1
+ARG DATADOG_CI_VERSION=5.26.1
+ARG DATADOG_CI_SHA=97fce10f9e21a0b749cfc813b983391a2e5fd48f52ef911615f9c033d8443801
 ARG VAULT_VERSION=1.17.2
 ARG VAULT_CHECKSUM=1cdfd33e218ef145dbc3d71ac4164b89e453ff81b780ed178274bc1ba070e6e9
 ARG VAULT_FILENAME="vault_${VAULT_VERSION}_linux_arm64.zip"
-ARG AWSCLI_VERSION=2.36.49
-ARG AWSCLI_CHECKSUM=2dec26fdaff2f5e34961ea98f456297104f73d8409fc3599c8f2909c6e27a07e
+ARG AWSCLI_VERSION=2.39.0
+ARG AWSCLI_CHECKSUM=05da9395b4d148c42e959192650bf4a7cbb59ea275fa334d0936c593c27b946f
 
 # Environment
 ENV PYTHONUTF8 1
@@ -118,19 +119,17 @@ RUN curl -L -o patchelf-${PATCHELF_VERSION}.tar.gz https://github.com/NixOS/patc
     && rm -rf patchelf-${PATCHELF_VERSION} \
     && rm patchelf-${PATCHELF_VERSION}.tar.gz
 
-# RVM
-COPY ./rvm/gpg-keys /gpg-keys
-RUN gpg --import /gpg-keys/*
-RUN rm -rf /gpg-keys
-RUN curl -sSL -o get-rvm.sh https://raw.githubusercontent.com/rvm/rvm/1.29.12/binscripts/rvm-installer \
-    && echo "fea24461e98d41528d6e28684aa4c216dbe903869bc3fcdb3493b6518fae2e7e  get-rvm.sh" | sha256sum --check \
-    && bash get-rvm.sh stable --version 1.29.12 \
-    && echo "d2de0b610ee321489e5c673fe749e13be8fb34c0aa08a74446d87f95a17de730  /usr/local/rvm/bin/rvm" | sha256sum --check \
-    && rm get-rvm.sh
-RUN /bin/bash -l -c "rvm requirements"
-RUN /bin/bash -l -c "rvm install 2.7 --with-openssl-dir=${CONDA_PATH} && rvm cleanup all"
-RUN /bin/bash -l -c "gem install bundler --version $BUNDLER_VERSION --no-document"
-RUN echo 'source /usr/local/rvm/scripts/rvm' >> /root/.bashrc
+# Ruby
+# Ruby's build dependencies
+RUN yum -y install libyaml-devel libffi-devel readline-devel gdbm-devel ncurses-devel \
+    && yum clean all
+# Build OpenSSL inside the Ruby prefix: PKG_CONFIG_LIBDIR points at Conda only, so ruby-build
+# would otherwise pick up Conda's OpenSSL and link it without an rpath, leaving a Ruby that
+# cannot load its own openssl extension.
+RUN --mount=type=bind,src=./setup/ruby.sh,dst=/mnt/ruby.sh \
+    RUBY_VERSION=$RUBY_VERSION BUNDLER_VERSION=$BUNDLER_VERSION RUBY_BUILD_VENDOR_OPENSSL=1 \
+    /mnt/ruby.sh
+ENV PATH "/usr/local/ruby/bin:${PATH}"
 
 # Override updated linker system-wide
 RUN ln -sf /usr/local/binutils/bin/ld /usr/bin/ld
@@ -163,9 +162,6 @@ RUN set -ex \
     && sh cmake.sh --skip-license --prefix=/opt/cmake \
     && ln -s /opt/cmake/bin/cmake /usr/local/bin/cmake \
     && rm cmake.sh
-
-# Install Codecov uploader
-RUN --mount=type=bind,src=./setup/codecov.sh,dst=/mnt/codecov.sh /mnt/codecov.sh
 
 # Install clang and llvm version 8. Pre-built because building takes ~4 hours.
 # This was built from sources on centos 7, using the build-clang.sh script

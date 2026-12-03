@@ -91,14 +91,17 @@ RUN --mount=type=bind,src=./toolchains,dst=/toolchains \
 FROM build_base AS dpkg_armhf_builder
 # Build dpkg-armhf
 ARG DPKG_ARMHF_VERSION
-ARG DPKG_ARMHF_SHA256
+ARG DPKG_ARMHF_COMMIT
 
 # Install dpkg-specific build dependencies
 RUN apt-get install -y --no-install-recommends \
     libmd-dev libbz2-dev liblzma-dev
 
-ADD --checksum=sha256:${DPKG_ARMHF_SHA256} "https://salsa.debian.org/dpkg-team/dpkg/-/archive/${DPKG_ARMHF_VERSION}/dpkg-${DPKG_ARMHF_VERSION}.tar.bz2" \
-    /tmp/dpkg-armhf/
+# Fetched over Git, pinned to the commit the version tag points at, rather than from the
+# archive GitLab generates on the fly: that one is served without a Content-Length, and the
+# truncated responses it regularly returns fail the checksum and the build with them.
+ADD "https://salsa.debian.org/dpkg-team/dpkg.git#${DPKG_ARMHF_COMMIT}" \
+    /tmp/dpkg-armhf/dpkg-${DPKG_ARMHF_VERSION}
 RUN --mount=type=bind,src=./linux/scripts/dpkg.sh,dst=/mnt/dpkg.sh cd /tmp/dpkg-armhf && /mnt/dpkg.sh && rm -rf /tmp/dpkg-armhf
 
 FROM build_base AS osxcross_builder
@@ -165,25 +168,22 @@ ARG DDA_NO_DYNAMIC_DEPS=1
 ADD https://github.com/DataDog/datadog-agent-dev.git#${DDA_VERSION} /tmp/dda
 RUN --mount=type=bind,src=./linux/scripts/dda.sh,dst=/mnt/dda.sh cd /tmp/dda && /mnt/dda.sh && rm -rf /tmp/dda
 
-FROM python_builder AS rvm_builder
-# Somehow building RVM needs some OpenSSL stuff from the python_builder stage
+FROM build_base AS ruby_builder
+# Ruby, built from source by ruby-build into its own prefix
 
-ARG RVM_VERSION
+ARG RUBY_BUILD_VERSION
+ARG RUBY_BUILD_SHA256
+ARG RUBY_VERSION
 ARG BUNDLER_VERSION
-ARG RVM_SHA256
 ARG DD_BUILD_INSTALL_ROOT
-ARG DD_BUILD_CACHE_ROOT
-ENV RVM_PATH="${DD_BUILD_INSTALL_ROOT}/rvm"
-ENV RUBY_GEM_CACHE_DIR="${DD_BUILD_CACHE_ROOT}/ruby/gems"
+ENV RUBY_PATH="${DD_BUILD_INSTALL_ROOT}/ruby"
+ENV RUBY_VERSION=$RUBY_VERSION
 ENV BUNDLER_VERSION=$BUNDLER_VERSION
 
-ADD --checksum=sha256:${RVM_SHA256} \
-    "https://raw.githubusercontent.com/rvm/rvm/${RVM_VERSION}/binscripts/rvm-installer" \
-    /tmp/rvm/get-rvm.sh
-COPY ./rvm/gpg-keys /gpg-keys
-# TODO: Maybe deprecate the get-rvm.sh script and manually download and extract a tar.
-# The script we download does a lot of extra checking that we don't need in a Docker build.
-RUN --mount=type=bind,src=./linux/scripts/rvm.sh,dst=/mnt/rvm.sh cd /tmp/rvm && /mnt/rvm.sh && rm -rf /tmp/rvm
+ADD --checksum=sha256:${RUBY_BUILD_SHA256} \
+    "https://github.com/rbenv/ruby-build/archive/refs/tags/v${RUBY_BUILD_VERSION}.tar.gz" \
+    /tmp/ruby/ruby-build.tar.gz
+RUN --mount=type=bind,src=./linux/scripts/ruby.sh,dst=/mnt/ruby.sh cd /tmp/ruby && /mnt/ruby.sh && rm -rf /tmp/ruby
 
 FROM extraction_base AS mold_builder
 # Mold linker
@@ -221,15 +221,11 @@ FROM build_base AS go_builder
 # Go setup
 ARG GO_VERSION
 ARG GO_SHA256
-ARG MSGO_SHA256
 ARG GO_ARCH
-ARG MSGO_PATCH
 
 ENV GOPATH=/go
-ENV MS_GOTOOLCHAIN_TELEMETRY_ENABLED=0
 
 ADD https://go.dev/dl/go${GO_VERSION}.linux-${GO_ARCH}.tar.gz /tmp/go/go.tar.gz
-ADD https://aka.ms/golang/release/latest/go${GO_VERSION}-${MSGO_PATCH}.linux-${GO_ARCH}.tar.gz /tmp/go/msgo.tar.gz
 RUN --mount=type=bind,src=./linux/scripts/go.sh,dst=/mnt/go.sh cd /tmp/go && /mnt/go.sh && rm -rf /tmp/go
 ENV PATH="${GOPATH}/bin:${PATH}"
 
@@ -240,6 +236,7 @@ ARG RUST_VERSION
 ARG RUSTUP_VERSION
 ARG RUSTUP_SHA256
 ARG RUSTUP_ARCH
+ARG CARGO_DENY_VERSION
 
 ADD --checksum=sha256:${RUSTUP_SHA256} "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${RUSTUP_ARCH}-unknown-linux-gnu/rustup-init" /tmp/rust/rustup-init
 RUN --mount=type=bind,src=./linux/scripts/rust.sh,dst=/mnt/rust.sh cd /tmp/rust && /mnt/rust.sh && rm -rf /tmp/rust
@@ -289,10 +286,10 @@ FROM registry.ddbuild.io/dd-octo-sts:$DD_OCTO_STS_VERSION AS dd_octo_sts_builder
 FROM registry.ddbuild.io/ci/datadog-packages/artifact:${DATADOG_PACKAGES_VERSION} AS datadog_packages_builder
 # Dummy stage to download datadog-packages as it is distributed as a container image
 
-FROM registry.ddbuild.io/agent-delivery/dd-pkg:v0.9.6 AS dd_pkg_builder
+FROM registry.ddbuild.io/agent-delivery/dd-pkg@sha256:8be3aa0cf72ceebe98f1683af84b943fec34d3ca410530f6301f13b6b6894eb1 AS dd_pkg_builder
 # Dummy stage to copy dd-pkg from the release image so CI jobs do not download it at runtime.
 
-FROM registry.ddbuild.io/images/ci-identities:0.6.0 AS ci_identities_builder
+FROM registry.ddbuild.io/ci-identities/ci-identities-ci-job-client:v0.12.3@sha256:2686a1abd3c29d7926ad61d16ce0b0d2426eb4df482785ac48419e079096f81a AS ci_identities_builder
 # Dummy stage to copy ci-identities as it is distributed as a container image
 
 FROM common_base AS final
@@ -319,7 +316,7 @@ ENV RUSTUP_HOME="${DD_BUILD_INSTALL_ROOT}/rustup"
 # ^ but these are not used directly at runtime
 ARG OSXCROSS_PATH="${DD_BUILD_INSTALL_ROOT}/osxcross" \
     CONDA_PATH="${DD_BUILD_INSTALL_ROOT}/conda" \
-    RVM_PATH="${DD_BUILD_INSTALL_ROOT}/rvm"
+    RUBY_PATH="${DD_BUILD_INSTALL_ROOT}/ruby"
 
 # Cache directories - some of these may look redundant on Linux where most tools honor $XDG_CACHE_HOME, but we make them
 # explicit here for eventual parity with the Windows build image where XDG_CACHE_HOME isn't conventional
@@ -461,14 +458,6 @@ RUN ln -s /usr/local/aws-cli/v2/current/bin/aws /usr/local/bin/aws &&  \
 # Pulumi
 COPY --from=pulumi_builder /usr/local/bin/pulumi* /usr/local/bin/
 
-# Codecov uploader
-# Nothing to do except download the file, so no need to declare a stage for it
-ARG CODECOV_VERSION
-ARG CODECOV_ARCH
-ARG CODECOV_SHA256
-
-ADD --chmod=755 --checksum=sha256:${CODECOV_SHA256} "https://uploader.codecov.io/v${CODECOV_VERSION}/${CODECOV_ARCH}/codecov" /usr/local/bin/codecov
-
 # Bazelisk
 # Nothing to do except download the file, so no need to declare a stage for it
 ARG BAZELISK_VERSION
@@ -507,17 +496,17 @@ RUN --mount=type=bind,from=python_builder,source=${CONDA_PATH},target=/mnt/conda
     cp -a /mnt/conda "${CONDA_PATH}" && \
     /mnt/fix-shared-perms.sh "${CONDA_PATH}"
 
-# TODO: Decouple RVM from the Python stage, it currently depends on OpenSSL from Conda
-# RVM
-COPY --from=rvm_builder /etc/rvmrc /etc/rvmrc
-RUN --mount=type=bind,from=rvm_builder,source=${RVM_PATH},target=/mnt/rvm \
+# Ruby
+RUN --mount=type=bind,from=ruby_builder,source=${RUBY_PATH},target=/mnt/ruby \
     --mount=type=bind,src=./linux/scripts/fix-shared-perms.sh,dst=/mnt/fix-shared-perms.sh \
-    cp -a /mnt/rvm "${RVM_PATH}" && \
-    /mnt/fix-shared-perms.sh "${RVM_PATH}"
+    cp -a /mnt/ruby "${RUBY_PATH}" && \
+    /mnt/fix-shared-perms.sh "${RUBY_PATH}"
+# Check that Ruby and its extensions still find their shared libraries in this image
+RUN "${RUBY_PATH}/bin/ruby" -ropenssl -ryaml -e 'puts RUBY_DESCRIPTION, OpenSSL::OPENSSL_LIBRARY_VERSION' && \
+    "${RUBY_PATH}/bin/bundle" --version
 
 # Go
 COPY --from=go_builder /usr/local/go /usr/local/go
-COPY --from=go_builder /usr/local/msgo /usr/local/msgo
 COPY --from=go_builder /root/.config/go/telemetry/mode ${XDG_CONFIG_HOME}/go/telemetry/mode
 
 # Mold linker
@@ -544,7 +533,8 @@ COPY --from=dd_pkg_builder /usr/local/bin/dd-pkg /usr/local/bin/dd-pkg
 COPY --from=datadog_ci_builder /usr/local/bin/datadog-ci /usr/local/bin/datadog-ci
 
 # CI Identities client
-COPY --from=ci_identities_builder /usr/local/bin/ci-identities-gitlab-job-client /usr/local/bin/ci-identities-gitlab-job-client
+COPY --from=ci_identities_builder /usr/local/bin/ci-identities-ci-job-client /usr/local/bin/ci-identities-ci-job-client
+RUN ln -s ci-identities-ci-job-client /usr/local/bin/ci-identities-gitlab-job-client
 
 # Merge conda initialization with main bashrc
 RUN cat /root/.bashrc.conda >> /root/.bashrc && rm /root/.bashrc.conda
@@ -552,8 +542,6 @@ RUN cat /root/.bashrc.conda >> /root/.bashrc && rm /root/.bashrc.conda
 # Remove early return in .bashrc when running in non-interactive shell
 # This is needed for `conda init bash` to work properly
 RUN grep -v return /root/.bashrc >> /root/newbashrc && cp /root/newbashrc /root/.bashrc
-
-RUN echo "source ${RVM_PATH}/scripts/rvm" >> /root/.bashrc
 
 # Common environment setup
 # Keep setgid build-shared directories writable by subsequent non-root writers.
@@ -585,21 +573,19 @@ RUN unexpected="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 65534 { print $1 "
 # rather than `build-shared` so the dev-env entrypoint can remap its GID to the host's
 # without changing the shared group's GID. UID 1000 is Debian's first-user UID, so the
 # common Linux host needs no remap. Root's `.bashrc` is deliberately not copied into its
-# home because it sources RVM with the non-interactive early-return stripped, which
-# would load RVM in the dev environment's own non-interactive build shells (which share
-# this home) and fail on an unset $USER under `set -u`. The CI user's shell environment
-# belongs in /etc/profile.d.
+# home: it has the non-interactive early-return stripped, so it would also run in the dev
+# environment's own non-interactive build shells (which share this home). The CI user's
+# shell environment belongs in /etc/profile.d.
 RUN groupadd -g 1000 dd && \
     useradd -m -u 1000 -g dd -G build-shared,sudo -s /bin/bash dd
 
 # Set up environment
 ARG CTNG_ARCH
 ARG CTNG_CROSS_ARCH
-ENV PATH="${CONDA_PATH}/condabin:${GOBIN}:${CARGO_INSTALL_ROOT}/bin:/usr/local/go/bin:${UV_TOOL_BIN_DIR}:/opt/toolchains/${CTNG_ARCH}/bin:/opt/toolchains/${CTNG_CROSS_ARCH}/bin:${OSXCROSS_PATH}/bin:/opt/aix-cross/bin:${PATH}"
+ENV PATH="${CONDA_PATH}/condabin:${GOBIN}:${CARGO_INSTALL_ROOT}/bin:/usr/local/go/bin:${RUBY_PATH}/bin:${UV_TOOL_BIN_DIR}:/opt/toolchains/${CTNG_ARCH}/bin:/opt/toolchains/${CTNG_CROSS_ARCH}/bin:${OSXCROSS_PATH}/bin:/opt/aix-cross/bin:${PATH}"
 ENV BUNDLE_GLOBAL_GEM_CACHE="true"
 
 # Set up missing environment variables
-ENV MS_GOTOOLCHAIN_TELEMETRY_ENABLED=0
 ENV PYTHONUTF8=1
 ENV DDA_NO_DYNAMIC_DEPS=1
 
@@ -610,7 +596,8 @@ ENV PKG_CONFIG_LIBDIR=""
 ARG PROTOBUF_VERSION
 ARG VAULT_VERSION
 ARG AWSCLI_VERSION
-ARG RVM_VERSION
+ARG RUBY_VERSION
+ARG RUBY_BUILD_VERSION
 ARG BUNDLER_VERSION
 ARG RUST_VERSION
 ARG RUSTUP_VERSION
@@ -630,7 +617,8 @@ ARG DD_OCTO_STS_VERSION
 LABEL protobuf_version="${PROTOBUF_VERSION}"
 LABEL vault_version="${VAULT_VERSION}"
 LABEL awscli_version="${AWSCLI_VERSION}"
-LABEL rvm_version="${RVM_VERSION}"
+LABEL ruby_version="${RUBY_VERSION}"
+LABEL ruby_build_version="${RUBY_BUILD_VERSION}"
 LABEL bundler_version="${BUNDLER_VERSION}"
 LABEL rust_version="${RUST_VERSION}"
 LABEL rustup_version="${RUSTUP_VERSION}"

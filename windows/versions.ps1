@@ -35,6 +35,8 @@ $SoftwareTable = @{
     "CMAKE_SHA256"="31f799a9e7756305f74cd821970a793e599ead230925392886f45aed897a3c0e";
     "MSYS_VERSION"="20260927";
     "MSYS_SHA256"="EA2F31A0B6ADE63914CE441FFB022F0F6AA96982BFEFA2326460A26D5FB01322";
+    # Last MINGW64 build of mingw-w64-tools, see https://github.com/msys2/MINGW-packages/pull/32818
+    "MSYS_MINGW64_TOOLS_VERSION"="14.0.0.r495.g63ebe6cdb-1";
     "NUGET_VERSION"="5.8.0";
     "NUGET_SHA256"="5c5b9c96165d3283b2cb9e5b65825d343e0e7139b9e70a250b4bb24c2285f3ba";
     "WINGET_VERSION"="1.6.5.0";
@@ -50,8 +52,8 @@ $SoftwareTable = @{
     "NINJA_SHA256"="d0ee3da143211aa447e750085876c9b9d7bcdd637ab5b2c5b41349c617f22f3b";
     "GCLOUD_SDK_VERSION"="315.0.0";
     "GCLOUD_SDK_SHA256"="c9b283c9db4ed472111ccf32e6689fd467daf18ce3a77b8e601f9c646a83d86b";
-    "CACERTS_VERSION"="2026-08-13";
-    "CACERTS_HASH"="f66dff1bdf8f96060b8177976f8b7d9254bc89bc4db933d769f7384d28480bc9";
+    "CACERTS_VERSION"="2026-10-20";
+    "CACERTS_HASH"="796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe";
     "JAVA_VERSION"="17.0.8";
     "JAVA_SHA256"="db6e7e7506296b8a2338f6047fdc94bf4bbc147b7a3574d9a035c3271ae1a92b";
     "JSIGN_VERSION"="5.0";
@@ -60,22 +62,20 @@ $SoftwareTable = @{
     "RUSTUP_VERSION"="1.26.0";
     "RUSTUP_SHA256"="365D072AC4EF47F8774F4D2094108035E2291A0073702DB25FA7797A30861FC9";
     "RUST_VERSION"="1.91.0";
-    "DATADOG_CI_VERSION"="5.19.0";
-    "DATADOG_CI_SHA256"="bb3eda009f3ed26d32525bf81db3761f50b90d805c96f00d133b3820d62d00bc";
-    "CODECOV_VERSION"="v0.6.1";
-    "CODECOV_SHA256"="6b95584fbb252b721b73ddfe970d715628879543d119f1d2ed08b073155f7d06";
-    "AWSCLI_VERSION"="2.36.49";
-    "AWSCLI_SHA256"="7dc1fa5b9a436dc721210511eb49ae5bed29b500af6c7f75b23a03a24ba52f29";
-    "BAZELISK_VERSION"="1.28.1";
-    "BAZELISK_SHA256"="b9d65a1f7c2d7af885a96a4fd5aa36b40fb41816d30944390569eef908bdc954";
+    "DATADOG_CI_VERSION"="5.26.1";
+    "DATADOG_CI_SHA256"="19b4111087573bb0379895bb68afa5b83ea6b160e94e35c7a88b4572761e76e2";
+    "AWSCLI_VERSION"="2.39.0";
+    "AWSCLI_SHA256"="16ff3a5de39be90dab9c0caec08d6d0b4ac84f9a6de14f6acfd148597b492571";
+    "BAZELISK_VERSION"="1.30.0";
+    "BAZELISK_SHA256"="5d14a31e9d8a363c48ba1900dbd56764d730835232eb0d113cce255856ffe3ef";
     "DOTSLASH_VERSION"="0.5.9";
     "DOTSLASH_SHA256"="6e3db0f3d51dc74b2bfc8493375eb229f0efbcd83542bed7330fc79a52333a80";
     # the CI ID client is actually downloaded in the CI job before running the "docker build" command
     # this "version" variable is used to *check* that we downloaded the correct version;
     # it must be updated in sync with the version in .gitlab/build.yml
-    # See https://github.com/ddoghq/ci-identities/blob/main/apps/ci-identities-gitlab-job-client/CHANGELOG.md
-    "CI_IDENTITIES_GITLAB_JOB_CLIENT_VERSION"="v0.6.4";
-    "CI_IDENTITIES_GITLAB_JOB_CLIENT_SHA256"="ea05f5486ed0755177c754eaecea94de0d9a3a9ddf225fc2a2e8f4c1a3babfa0";
+    # See https://github.com/ddoghq/ci-identities/blob/main/apps/ci-identities-ci-job-client/CHANGELOG.md
+    "CI_IDENTITIES_CI_JOB_CLIENT_VERSION"="v0.12.3";
+    "CI_IDENTITIES_CI_JOB_CLIENT_SHA256"="bb6190cbbf8b5f0892c840bc1b678b5975f1388ce2b69dec0e0c6aa591e24d7d";
     # Similarly for windows-code-signer.exe,
     # except that it's downloaded during the "docker build"
     # with a "COPY --from" instruction in the Dockerfile

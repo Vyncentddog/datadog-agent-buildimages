@@ -72,7 +72,6 @@ try {
         .\helpers\phase1\install_cmake.ps1 -Version $ENV:CMAKE_VERSION -Sha256 $ENV:CMAKE_SHA256
         # # vcpkg depends on cmake
         .\helpers\phase1\install_vcpkg.ps1
-        .\helpers\phase1\install_codecov.ps1 -Version $ENV:CODECOV_VERSION -Sha256 $ENV:CODECOV_SHA256
     }
 
     if ($Phase -eq 0 -or $Phase -eq 2) {
@@ -98,7 +97,9 @@ try {
         .\helpers\phase3\install_awscli.ps1 -Version $ENV:AWSCLI_VERSION -Sha256 $ENV:AWSCLI_SHA256
         .\helpers\phase3\install_bazelisk.ps1 -Version $ENV:BAZELISK_VERSION -Sha256 $ENV:BAZELISK_SHA256
         .\helpers\phase3\install_dotslash.ps1 -Version $ENV:DOTSLASH_VERSION -Sha256 $ENV:DOTSLASH_SHA256
-        .\helpers\phase3\install_ci_identities_gitlab_job_client.ps1 -Version $ENV:CI_IDENTITIES_GITLAB_JOB_CLIENT_VERSION -Sha256 $ENV:CI_IDENTITIES_GITLAB_JOB_CLIENT_SHA256 # requires the AWS CLI
+        if ($TargetContainer) {
+            .\helpers\phase3\install_ci_identities_ci_job_client.ps1 -Version $ENV:CI_IDENTITIES_CI_JOB_CLIENT_VERSION -Sha256 $ENV:CI_IDENTITIES_CI_JOB_CLIENT_SHA256
+        }
         .\helpers\phase3\install_windows_code_signer.ps1 -Version $ENV:WINDOWS_CODE_SIGNER_VERSION -Sha256 $ENV:WINDOWS_CODE_SIGNER_SHA256
 
         ## # Add signtool to path

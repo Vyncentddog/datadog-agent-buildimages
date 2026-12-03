@@ -58,6 +58,7 @@
   timeout: 45m
 
 .build_bake:
+  retry: 1 # BuildKit EOF and registry failures have recovered on rerun.
   id_tokens:
     DD_STS_OIDC_TOKEN:
       aud: dd-sts
@@ -89,8 +90,10 @@ build_linux_amd64:
   needs:
     - job: build_toolchain_x86_64_native
       artifacts: false
+      optional: true
     - job: build_toolchain_x86_64_cross_aarch64
       artifacts: false
+      optional: true
   variables:
     IMAGE_VERSION: $IMAGE_VERSION_ROOT-amd64
     BAKE_TARGET: linux-amd64-ci$ECR_TEST_ONLY
@@ -144,8 +147,10 @@ build_linux_arm64:
   needs:
     - job: build_toolchain_aarch64_native
       artifacts: false
+      optional: true
     - job: build_toolchain_aarch64_cross_x86_64
       artifacts: false
+      optional: true
   variables:
     IMAGE_VERSION: $IMAGE_VERSION_ROOT-arm64
     BAKE_TARGET: linux-arm64-ci$ECR_TEST_ONLY
@@ -172,6 +177,7 @@ build_docker_arm64:
     IMAGE: docker_arm64
 
 .build_multiarch:
+  retry: 1 # Retry transient manifest and registry failures once.
   extends: [.no_schedule, .x64]
   stage: build
   id_tokens:
@@ -275,10 +281,10 @@ build_dev_env_workspace_arm64:
   variables:
     DOCKERFILE: windows/Dockerfile
     DD_TARGET_ARCH: x64
-    CI_IDENTITIES_GITLAB_JOB_CLIENT_VERSION: v0.6.4 # version and digest must be updated in windows/versions.ps1 as well
+    CI_IDENTITIES_CI_JOB_CLIENT_VERSION: v0.12.3 # version and digest must be updated in windows/versions.ps1 as well
     BASE_IMAGE_REGISTRY: registry.ddbuild.io/images/mirror
   script:
-    - aws s3 cp --only-show-errors s3://binaries-ddbuild-io-prod/ci-identities/ci-identities-gitlab-job-client/versions/$CI_IDENTITIES_GITLAB_JOB_CLIENT_VERSION/ci-identities-gitlab-job-client-windows-amd64.exe .
+    - aws s3 cp --only-show-errors s3://binaries-ddbuild-io-prod/ci-identities/ci-identities-ci-job-client/versions/$CI_IDENTITIES_CI_JOB_CLIENT_VERSION/ci-identities-ci-job-client-windows-amd64.exe .
     - $OUTPUT_IMAGE = "registry.ddbuild.io/ci/datadog-agent-buildimages/${IMAGE}${ECR_TEST_ONLY}"
     - .\build-container.ps1 -Image $OUTPUT_IMAGE -Tag $IMAGE_VERSION -BaseImageRegistry $BASE_IMAGE_REGISTRY -BaseImageTag $BASE_IMAGE_TAG -Buildkit
     - New-Item -ItemType File -Path "windows.image" -Force # Create a file to indicate that the image is built

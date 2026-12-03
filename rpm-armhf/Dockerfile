@@ -2,13 +2,13 @@ ARG BASE_IMAGE_REGISTRY=docker.io
 ARG BASE_IMAGE=${BASE_IMAGE_REGISTRY}/centos:7
 
 FROM ${BASE_IMAGE_REGISTRY}/ubuntu:22.04 as UBUNTU_ARM64
-ENV CACERT_BUNDLE_VERSION=2026-08-13
-ENV CACERT_BUNDLE_SHA256="f66dff1bdf8f96060b8177976f8b7d9254bc89bc4db933d769f7384d28480bc9"
+ENV CACERT_BUNDLE_VERSION=2026-10-20
+ENV CACERT_BUNDLE_SHA256="796f1389bfea13c0ed78f663b765baaff54a508e5483786bd6ece73c5e3e3cbe"
 RUN apt-get update && apt-get install -y wget
 RUN wget https://curl.se/ca/cacert-${CACERT_BUNDLE_VERSION}.pem -O /cacert.pem
 RUN echo "${CACERT_BUNDLE_SHA256}  /cacert.pem" | sha256sum --check
 
-FROM --platform=linux/arm64 registry.ddbuild.io/agent-delivery/dd-pkg:v0.9.6 AS dd_pkg
+FROM --platform=linux/arm64 registry.ddbuild.io/agent-delivery/dd-pkg@sha256:8be3aa0cf72ceebe98f1683af84b943fec34d3ca410530f6301f13b6b6894eb1 AS dd_pkg
 
 FROM --platform=linux/armhf ${BASE_IMAGE}
 
@@ -22,14 +22,15 @@ ARG RUSTUP_VERSION=1.26.0
 ARG RUSTUP_SHA256="f21c44b01678c645d8fbba1e55e4180a01ac5af2d38bcbd14aa665e0d96ed69a"
 ARG RUSTUP_ARCH="armv7-unknown-linux-gnueabihf"
 ARG DD_TARGET_ARCH=armhf
+ARG RUBY_VERSION=2.7.2
 ARG BUNDLER_VERSION=2.4.20
 ARG GIT_VERSION=2.33.8
 ARG GIT_SHA256="eafd10da9fdf86be0a79beb67c3537eead114f91836c685d5b9c969c961516ae"
 ARG VAULT_VERSION=1.17.2
 ARG VAULT_CHECKSUM=e8fa3d269cf90cdaa6e8b4c7e9172c45dce87d0a96f04b041016e9d97c7b9bdc
 ARG VAULT_FILENAME="vault_${VAULT_VERSION}_linux_arm.zip"
-ARG AWSCLI_VERSION=2.36.49
-ARG AWSCLI_CHECKSUM="9ad5235ff28b6a6bdb7669c9f56014e41441e41fb9a5e7457efef88b506838da"
+ARG AWSCLI_VERSION=2.39.0
+ARG AWSCLI_CHECKSUM="dde19bfed900623fa4779a2ff41d1e86961a3e2373e0f4e0538a85b7a78c6dea"
 ARG CMAKE_VERSION=4.0.2
 ARG CMAKE_CHECKSUM="1c3a82c8ca7cf12e0b17178f9d0c32f7ac773bd5651a98fcfd80fbf4977f8d48"
 ARG ZSTD_VERSION=1.5.7
@@ -121,19 +122,21 @@ RUN git clone --depth 1 https://github.com/DataDog/fakearmv7l ; \
         rm -rf ./fakearmv7l ; \
         export LD_PRELOAD="/usr/local/lib/libfakearmv7l.so"
 
-# RVM
-COPY ./rvm/gpg-keys /gpg-keys
-RUN gpg --import /gpg-keys/*
-RUN rm -rf /gpg-keys
-RUN curl -sSL -o get-rvm.sh https://raw.githubusercontent.com/rvm/rvm/1.29.12/binscripts/rvm-installer \
-    && echo "fea24461e98d41528d6e28684aa4c216dbe903869bc3fcdb3493b6518fae2e7e  get-rvm.sh" | sha256sum --check \
-    && bash get-rvm.sh stable --version 1.29.12 \
-    && echo "d2de0b610ee321489e5c673fe749e13be8fb34c0aa08a74446d87f95a17de730  /usr/local/rvm/bin/rvm" | sha256sum --check \
-    && rm get-rvm.sh
-RUN /bin/bash -l -c "rvm requirements"
-RUN /bin/bash -l -c "rvm install --with-arch='armv7-a' -C '--build' -C 'arm-linux-gnueabihf' 2.7 && rvm cleanup all"
-RUN /bin/bash -l -c "gem install bundler --version $BUNDLER_VERSION --no-document"
-RUN echo 'source /usr/local/rvm/scripts/rvm' >> /root/.bashrc
+# Ruby
+# Ruby's build dependencies
+RUN yum -y install libyaml-devel libffi-devel readline-devel gdbm-devel ncurses-devel \
+    && yum clean all
+# The architecture goes in the compile flags, like `rvm install --with-arch` did: Ruby only
+# understands a --with-arch configure option for Apple multi-architecture binaries and errors
+# out with "unknown target architecture" for anything else. It has to go in Ruby's own cflags
+# and cxxflags variables rather than in CFLAGS and CXXFLAGS, which would replace the default
+# optimization, debug and warning flags. Ruby's LDFLAGS already expands CFLAGS, so the flag
+# reaches link lines as well.
+RUN --mount=type=bind,src=./setup/ruby.sh,dst=/mnt/ruby.sh \
+    RUBY_VERSION=$RUBY_VERSION \
+    RUBY_CONFIGURE_OPTS="--build=arm-linux-gnueabihf cflags=-march=armv7-a cxxflags=-march=armv7-a" \
+    /mnt/ruby.sh
+ENV PATH "/usr/local/ruby/bin:${PATH}"
 
 # Rust is needed to compile the SDS library
 RUN curl -sSL -o rustup-init https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${RUSTUP_ARCH}/rustup-init \
